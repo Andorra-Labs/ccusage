@@ -1,19 +1,23 @@
 use ccusage_adapter_common::{
-    billing::ModelPriceCache, flatten_and_sort_entries, source::LoadContext,
-    units::read_typed_units_state,
+    billing::ModelPriceCache, dedupe::dedupe_preferred, flatten_and_sort_entries,
+    source::LoadContext, units::read_typed_units_state,
 };
 use ccusage_core::fast::FxHashSet;
 
 use crate::{LoadedEntry, Result};
 
 use super::{
-    parser::{A1Event, read_run_file, read_trajectory_file},
+    parser::{A1Event, ParsedTrajectory, read_run_file, read_trajectory_file},
     paths::{discover_run_files, discover_trajectory_files},
 };
 
 pub(crate) struct LoadedAndorra {
     pub(crate) entries: Vec<LoadedEntry>,
     pub(crate) a1_events: Vec<A1Event>,
+}
+
+fn trajectory_preferred_over(next: &ParsedTrajectory, old: &ParsedTrajectory) -> bool {
+    (next.entries.len(), next.a1_events.len()) > (old.entries.len(), old.a1_events.len())
 }
 
 pub(crate) fn load_all(cx: &LoadContext<'_>) -> Result<LoadedAndorra> {
@@ -38,15 +42,33 @@ pub(crate) fn load_all(cx: &LoadContext<'_>) -> Result<LoadedAndorra> {
         },
     );
 
-    let mut entry_batches = Vec::with_capacity(loaded_trajectories.len());
-    let mut a1_events = Vec::new();
-    let mut seen_requests: FxHashSet<String> = FxHashSet::default();
+    // Deduplicate logical sessions copied across multiple configured ANDORRACODE_HOME roots
+    // (e.g., live + archive), keeping the copy with the most recorded responses / A-1 events.
+    let deduped_trajectories = dedupe_preferred(
+        loaded_trajectories.into_iter().flatten().flatten(),
+        |parsed| parsed.session_id.clone(),
+        trajectory_preferred_over,
+    );
 
-    for parsed in loaded_trajectories.into_iter().flatten().flatten() {
-        entry_batches.push(parsed.entries);
+    let mut entry_batches = Vec::with_capacity(deduped_trajectories.len());
+    let mut a1_events = Vec::new();
+    let mut seen_entry_requests: FxHashSet<String> = FxHashSet::default();
+    let mut seen_a1_requests: FxHashSet<String> = FxHashSet::default();
+
+    for parsed in deduped_trajectories {
+        let mut unique_entries = Vec::with_capacity(parsed.entries.len());
+        for entry in parsed.entries {
+            if let Some(ref request_id) = entry.message_id
+                && !seen_entry_requests.insert(request_id.clone())
+            {
+                continue;
+            }
+            unique_entries.push(entry);
+        }
+        entry_batches.push(unique_entries);
         for event in parsed.a1_events {
             if let Some(ref request_id) = event.request_id
-                && !seen_requests.insert(request_id.clone())
+                && !seen_a1_requests.insert(request_id.clone())
             {
                 continue;
             }
@@ -72,7 +94,7 @@ pub(crate) fn load_all(cx: &LoadContext<'_>) -> Result<LoadedAndorra> {
         for run_events in loaded_runs.into_iter().flatten().flatten() {
             for event in run_events {
                 if let Some(ref request_id) = event.request_id
-                    && !seen_requests.insert(request_id.clone())
+                    && !seen_a1_requests.insert(request_id.clone())
                 {
                     continue;
                 }

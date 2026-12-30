@@ -790,4 +790,93 @@ mod tests {
             );
         });
     }
+
+    #[test]
+    fn deduplicates_copied_trajectories_across_multiple_andorracode_homes() {
+        ccusage_test_support::install_pricing_snapshots();
+        let live = fs_fixture!({
+            "trajectories/sess-1.jsonl": SAMPLE_TRAJECTORY,
+            "runs/run-1.jsonl": SAMPLE_RUN,
+        });
+        let archive = fs_fixture!({
+            "trajectories/sess-1.jsonl": SAMPLE_TRAJECTORY,
+            "runs/run-1.jsonl": SAMPLE_RUN,
+        });
+        let combined = format!("{},{}", live.root().display(), archive.root().display());
+        Environment::with_var(ANDORRACODE_HOME_ENV, &combined).run(|| {
+            let shared = SharedArgs {
+                timezone: Some(ReportTimezone::UTC),
+                offline: true,
+                ..SharedArgs::default()
+            };
+            let window = ReportWindow::from_shared(&shared);
+            let pricing = PricingMap::load_embedded();
+            let diagnostics = Diagnostics::new("andorra");
+            let cx = LoadContext {
+                shared: &shared,
+                kind: AgentReportKind::Daily,
+                window: &window,
+                pricing: ReportPricing::Supplied(&pricing),
+                options: SourceOptions::default(),
+                diagnostics: &diagnostics,
+            };
+            let loaded = loader::load_all(&cx).unwrap();
+            assert_eq!(loaded.entries.len(), 2);
+            let (_by_day, totals) = aggregate_a1(
+                &loaded.a1_events,
+                &window,
+                AgentReportKind::Daily,
+                WeekDay::Monday,
+            );
+            assert_eq!(totals.calls, 2);
+            assert_eq!(totals.bypassed_turns, 1);
+            assert_eq!(totals.saved_tokens, 18_238);
+        });
+    }
+
+    #[test]
+    fn preserves_hosting_provider_for_owner_qualified_model_ids() {
+        ccusage_test_support::install_pricing_snapshots();
+        let mut pricing = PricingMap::default();
+        pricing.load_json(
+            r#"{
+                "deepseek/deepseek-v4-flash": {
+                    "input_cost_per_token": 0.000001,
+                    "output_cost_per_token": 0.000002
+                },
+                "openrouter/deepseek/deepseek-v4-flash": {
+                    "input_cost_per_token": 0.000005,
+                    "output_cost_per_token": 0.000010
+                }
+            }"#,
+        );
+        let hosted = r#"{"type":"model.response","time":"2026-08-01T15:00:00.000Z","sessionId":"s-or","providerId":"openrouter","model":"deepseek/deepseek-v4-flash","usage":{"inputTokens":1000000,"outputTokens":0,"cacheRead":0}}"#;
+        let fixture = fs_fixture!({
+            "trajectories/hosted.jsonl": format!("{hosted}\n"),
+        });
+        Environment::with_var(ANDORRACODE_HOME_ENV, fixture.root()).run(|| {
+            let shared = SharedArgs {
+                timezone: Some(ReportTimezone::UTC),
+                offline: true,
+                ..SharedArgs::default()
+            };
+            let window = ReportWindow::from_shared(&shared);
+            let diagnostics = Diagnostics::new("andorra");
+            let cx = LoadContext {
+                shared: &shared,
+                kind: AgentReportKind::Daily,
+                window: &window,
+                pricing: ReportPricing::Supplied(&pricing),
+                options: SourceOptions::default(),
+                diagnostics: &diagnostics,
+            };
+            let loaded = loader::load_all(&cx).unwrap();
+            assert_eq!(loaded.entries.len(), 1);
+            assert!(
+                (loaded.entries[0].cost - 5.0).abs() < 1e-6,
+                "expected openrouter/deepseek/deepseek-v4-flash rate ($5.00), got ${}",
+                loaded.entries[0].cost
+            );
+        });
+    }
 }

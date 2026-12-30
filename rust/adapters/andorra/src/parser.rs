@@ -33,6 +33,7 @@ pub(crate) struct A1Event {
 
 #[derive(Default)]
 pub(crate) struct ParsedTrajectory {
+    pub(crate) session_id: String,
     pub(crate) entries: Vec<LoadedEntry>,
     pub(crate) a1_events: Vec<A1Event>,
 }
@@ -164,7 +165,10 @@ fn price_model_response(
         .map(|value| host_provider(value).unwrap_or(value));
     let route = billing_route(normalized_provider);
     let candidate = normalized_provider.and_then(|provider| {
-        if model.contains('/') || provider.eq_ignore_ascii_case("andorra") {
+        let already_prefixed = model
+            .split_once('/')
+            .is_some_and(|(prefix, _)| prefix.eq_ignore_ascii_case(provider));
+        if already_prefixed || provider.eq_ignore_ascii_case("andorra") {
             None
         } else {
             Some(format!("{provider}/{model}"))
@@ -483,6 +487,7 @@ pub(crate) fn read_trajectory_file(
         }
     }
 
+    parsed.session_id = session_id.to_string();
     Some(parsed)
 }
 
