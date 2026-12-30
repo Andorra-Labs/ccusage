@@ -210,6 +210,10 @@
 			{
 				"name": "dsh",
 				"description": "Show DeepSeek Harness usage commands"
+			},
+			{
+				"name": "andorra",
+				"description": "Show Andorra Code usage commands"
 			}
 		]
 	},
@@ -1047,6 +1051,43 @@
 			"path": ["dsh", "session"],
 			"description": "Show DeepSeek Harness usage grouped by session",
 			"usage": "ccusage dsh session <OPTIONS>",
+			"options": "agent_session_options"
+		},
+		{
+			"path": ["andorra"],
+			"description": "Usage reports for Andorra Code.",
+			"usage": "ccusage andorra <COMMANDS>",
+			"commands": [
+				{
+					"name": "daily",
+					"description": "Show Andorra Code usage grouped by date"
+				},
+				{
+					"name": "monthly",
+					"description": "Show Andorra Code usage grouped by month"
+				},
+				{
+					"name": "session",
+					"description": "Show Andorra Code usage grouped by session"
+				}
+			]
+		},
+		{
+			"path": ["andorra", "daily"],
+			"description": "Show Andorra Code usage grouped by date",
+			"usage": "ccusage andorra daily <OPTIONS>",
+			"options": "agent_period_options"
+		},
+		{
+			"path": ["andorra", "monthly"],
+			"description": "Show Andorra Code usage grouped by month",
+			"usage": "ccusage andorra monthly <OPTIONS>",
+			"options": "agent_period_options"
+		},
+		{
+			"path": ["andorra", "session"],
+			"description": "Show Andorra Code usage grouped by session",
+			"usage": "ccusage andorra session <OPTIONS>",
 			"options": "agent_session_options"
 		}
 	]

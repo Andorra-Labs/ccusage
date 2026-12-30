@@ -145,6 +145,7 @@ name = "ccusage-adapter-all"
 version = "0.0.0"
 dependencies = [
  "ccusage-adapter-amp",
+ "ccusage-adapter-andorra",
  "ccusage-adapter-antigravity",
  "ccusage-adapter-claude",
  "ccusage-adapter-cline",
@@ -175,6 +176,18 @@ dependencies = [
 
 [[package]]
 name = "ccusage-adapter-amp"
+version = "0.0.0"
+dependencies = [
+ "ccusage-adapter-common",
+ "ccusage-core",
+ "ccusage-test-support",
+ "jiff",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ccusage-adapter-andorra"
 version = "0.0.0"
 dependencies = [
  "ccusage-adapter-common",

@@ -1749,6 +1749,7 @@ expression: "json!({\n    \"rootRef\": schema[\"$ref\"], \"rootProperties\":\n  
   "rootProperties": [
     "$schema",
     "amp",
+    "andorra",
     "antigravity",
     "claude",
     "cline",
