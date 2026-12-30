@@ -1,0 +1,52 @@
+---
+source: adapters/andorra/src/report.rs
+expression: json
+---
+{
+  "monthly": [
+    {
+      "andorraOne": {
+        "bypassedTurns": 1,
+        "calls": 2,
+        "savedInputTokens": 17999,
+        "savedOutputTokens": 239,
+        "savedTokens": 18238
+      },
+      "cacheCreationTokens": 0,
+      "cacheReadTokens": 13456,
+      "inputTokens": 14487,
+      "modelBreakdowns": [
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 13456,
+          "cost": 0.0576078,
+          "inputTokens": 14487,
+          "modelName": "claude-sonnet-4-5",
+          "outputTokens": 574
+        }
+      ],
+      "modelsUsed": [
+        "claude-sonnet-4-5"
+      ],
+      "month": "2026-12",
+      "outputTokens": 574,
+      "totalCost": 0.0576078,
+      "totalTokens": 28517
+    }
+  ],
+  "totals": {
+    "andorraOne": {
+      "bypassedTurns": 1,
+      "calls": 2,
+      "savedInputTokens": 17999,
+      "savedOutputTokens": 239,
+      "savedTokens": 18238
+    },
+    "cacheCreationTokens": 0,
+    "cacheReadTokens": 13456,
+    "inputTokens": 14487,
+    "outputTokens": 574,
+    "totalCost": 0.0576078,
+    "totalTokens": 28517
+  }
+}

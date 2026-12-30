@@ -94,6 +94,7 @@ ccusage reads from local coding CLI data directories:
 | Grok Build CLI   | `grok`        | `${GROK_HOME:-~/.grok}`                                                                                   |
 | ZCode            | `zcode`       | `${ZCODE_HOME:-~/.zcode}`                                                                                 |
 | DeepSeek Harness | `dsh`         | `${DSH_HOME:-~/.dsh}`                                                                                     |
+| Andorra Code     | `andorra`     | `${ANDORRACODE_HOME:-~/.andorracode}`                                                                     |
 
 For OpenCode, `${XDG_DATA_HOME:-$HOME/.local/share}/opencode` is the default-path fallback. When set, `OPENCODE_DATA_DIR` overrides that path; an explicitly empty value disables fallback discovery.
 
@@ -136,6 +137,7 @@ ccusage antigravity daily
 ccusage grok daily
 ccusage zcode daily
 ccusage dsh daily
+ccusage andorra daily
 ```
 
 Use `ccusage <source> <report>` only when you want to narrow a report to one source.

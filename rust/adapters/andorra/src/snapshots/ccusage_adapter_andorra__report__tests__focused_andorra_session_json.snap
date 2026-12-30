@@ -1,0 +1,70 @@
+---
+source: adapters/andorra/src/report.rs
+expression: json
+---
+{
+  "sessions": [
+    {
+      "andorraOne": {
+        "bypassedTurns": 1,
+        "calls": 1,
+        "savedInputTokens": 17999,
+        "savedOutputTokens": 239,
+        "savedTokens": 18238
+      },
+      "cacheCreationTokens": 0,
+      "cacheReadTokens": 13456,
+      "inputTokens": 14487,
+      "modelBreakdowns": [
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 13456,
+          "cost": 0.0576078,
+          "inputTokens": 14487,
+          "modelName": "claude-sonnet-4-5",
+          "outputTokens": 574
+        }
+      ],
+      "modelsUsed": [
+        "claude-sonnet-4-5"
+      ],
+      "outputTokens": 574,
+      "sessionId": "sess-1",
+      "totalCost": 0.0576078,
+      "totalTokens": 28517
+    },
+    {
+      "andorraOne": {
+        "bypassedTurns": 0,
+        "calls": 1,
+        "savedInputTokens": 0,
+        "savedOutputTokens": 0,
+        "savedTokens": 0
+      },
+      "cacheCreationTokens": 0,
+      "cacheReadTokens": 0,
+      "inputTokens": 0,
+      "modelBreakdowns": [],
+      "modelsUsed": [],
+      "outputTokens": 0,
+      "sessionId": "run-1",
+      "totalCost": 0.0,
+      "totalTokens": 0
+    }
+  ],
+  "totals": {
+    "andorraOne": {
+      "bypassedTurns": 1,
+      "calls": 2,
+      "savedInputTokens": 17999,
+      "savedOutputTokens": 239,
+      "savedTokens": 18238
+    },
+    "cacheCreationTokens": 0,
+    "cacheReadTokens": 13456,
+    "inputTokens": 14487,
+    "outputTokens": 574,
+    "totalCost": 0.0576078,
+    "totalTokens": 28517
+  }
+}
