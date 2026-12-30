@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ccusage_adapter_common::source::{
     EntrySource, LoadContext, ReportPricing, SourceOptions, SummaryKind,
@@ -8,7 +8,8 @@ use ccusage_core::{
     USAGE_COMPACT_WIDTH_THRESHOLD, UsageSummary,
     cli::{AgentCommandArgs, AgentReportKind, SharedArgs, WeekDay},
     color, first_column, format_breakdown_model_label, format_currency, format_models_multiline,
-    format_number, json_output, print_box_title, progress::UsageLoadAgent,
+    format_number, json_output, print_box_title, print_estimated_pricing_notes_for_models,
+    print_missing_pricing_warnings_for_models, progress::UsageLoadAgent,
     should_use_compact_layout, sort_report_rows, summary_period, terminal_style, terminal_width,
     week_start,
 };
@@ -91,6 +92,65 @@ fn aggregate_a1(
     (by_period, total)
 }
 
+fn empty_summary_for_period(kind: AgentReportKind, key: String) -> UsageSummary {
+    let mut summary = UsageSummary {
+        date: None,
+        month: None,
+        week: None,
+        session_id: None,
+        project_path: None,
+        last_activity: None,
+        first_activity: None,
+        input_tokens: 0,
+        output_tokens: 0,
+        cache_creation_tokens: 0,
+        cache_read_tokens: 0,
+        extra_total_tokens: 0,
+        total_cost: 0.0,
+        credits: None,
+        message_count: None,
+        models_used: Vec::new(),
+        model_breakdowns: Vec::new(),
+        project: None,
+        versions: None,
+    };
+    match kind {
+        AgentReportKind::Daily => summary.date = Some(key),
+        AgentReportKind::Monthly => summary.month = Some(key),
+        AgentReportKind::Weekly => summary.week = Some(key),
+        AgentReportKind::Session => summary.session_id = Some(key),
+    }
+    summary
+}
+
+fn merge_a1_only_rows(
+    rows: &mut Vec<UsageSummary>,
+    a1_by_period: &BTreeMap<String, AndorraOneMetrics>,
+    kind: AgentReportKind,
+    shared: &SharedArgs,
+) {
+    let existing: BTreeSet<String> = rows
+        .iter()
+        .map(|row| summary_period(row).to_owned())
+        .collect();
+    let mut added = false;
+    for (key, metrics) in a1_by_period {
+        if !metrics.is_empty() && !existing.contains(key) {
+            rows.push(empty_summary_for_period(kind, key.clone()));
+            added = true;
+        }
+    }
+    if added {
+        sort_report_rows(
+            rows,
+            kind,
+            shared.order,
+            |row| SOURCE.sort_key(row),
+            |row| row.total_cost,
+        );
+    }
+}
+
 fn report_label(kind: AgentReportKind) -> &'static str {
     match kind {
         AgentReportKind::Daily => "Daily",
@@ -109,10 +169,47 @@ fn report_rows_key(kind: AgentReportKind) -> &'static str {
     }
 }
 
-pub(crate) fn run_focused(args: AgentCommandArgs) -> Result<()> {
+fn build_focused_json(
+    rows: &[UsageSummary],
+    a1_by_period: &BTreeMap<String, AndorraOneMetrics>,
+    a1_totals: AndorraOneMetrics,
+    kind: AgentReportKind,
+    shared: &SharedArgs,
+) -> Result<serde_json::Value> {
+    let json_args = SharedArgs {
+        json: true,
+        ..shared.clone()
+    };
+    let json = json_output(&json_args).expect("JSON output requested");
+    let mut value = serde_json::to_value(json.prepare(SOURCE.report(rows.to_vec(), kind)))?;
+    if let Some(items) = value
+        .get_mut(report_rows_key(kind))
+        .and_then(|v| v.as_array_mut())
+    {
+        for (item, row) in items.iter_mut().zip(rows) {
+            let key = summary_period(row);
+            let metrics = a1_by_period.get(key).copied().unwrap_or_default();
+            if let Some(obj) = item.as_object_mut() {
+                obj.insert("andorraOne".to_owned(), serde_json::to_value(metrics)?);
+            }
+        }
+    }
+    if let Some(totals) = value.get_mut("totals").and_then(|v| v.as_object_mut()) {
+        totals.insert("andorraOne".to_owned(), serde_json::to_value(a1_totals)?);
+    }
+    Ok(value)
+}
+
+fn load_focused_data(
+    args: &AgentCommandArgs,
+    pricing: ReportPricing<'_>,
+) -> Result<(
+    Vec<UsageSummary>,
+    BTreeMap<String, AndorraOneMetrics>,
+    AndorraOneMetrics,
+)> {
     let descriptor = SOURCE.descriptor();
     let shared = &args.shared;
-    let pricing = ReportPricing::for_load(shared, None);
     let window = ReportWindow::from_shared(shared);
     let diagnostics = Diagnostics::new(descriptor.id);
     let cx = LoadContext {
@@ -150,60 +247,34 @@ pub(crate) fn run_focused(args: AgentCommandArgs) -> Result<()> {
 
     let (a1_by_period, a1_totals) =
         aggregate_a1(&loaded.a1_events, &window, args.kind, args.start_of_week);
+    merge_a1_only_rows(&mut rows, &a1_by_period, args.kind, shared);
+
+    Ok((rows, a1_by_period, a1_totals))
+}
+
+pub(crate) fn run_focused(args: AgentCommandArgs) -> Result<()> {
+    let pricing = ReportPricing::for_load(&args.shared, None);
+    let (rows, a1_by_period, a1_totals) = load_focused_data(&args, pricing)?;
+    let shared = &args.shared;
 
     if let Some(json) = json_output(shared) {
-        let mut value =
-            serde_json::to_value(json.prepare(SOURCE.report(rows.clone(), args.kind)))?;
-        if let Some(items) = value
-            .get_mut(report_rows_key(args.kind))
-            .and_then(|v| v.as_array_mut())
-        {
-            for (item, row) in items.iter_mut().zip(&rows) {
-                let key = summary_period(row);
-                let metrics = a1_by_period.get(key).copied().unwrap_or_default();
-                if let Some(obj) = item.as_object_mut() {
-                    obj.insert("andorraOne".to_owned(), serde_json::to_value(metrics)?);
-                }
-            }
-        }
-        if let Some(totals) = value.get_mut("totals").and_then(|v| v.as_object_mut()) {
-            totals.insert("andorraOne".to_owned(), serde_json::to_value(a1_totals)?);
-        }
-        return json_output(shared)
-            .expect("JSON output requested")
-            .print(value);
+        let value = build_focused_json(&rows, &a1_by_period, a1_totals, args.kind, shared)?;
+        return json.print(value);
     }
 
     print_table(&rows, &a1_by_period, a1_totals, args.kind, shared)
 }
 
-fn print_table(
+fn build_table(
     rows: &[UsageSummary],
     a1_by_period: &BTreeMap<String, AndorraOneMetrics>,
     a1_totals: AndorraOneMetrics,
     kind: AgentReportKind,
     shared: &SharedArgs,
-) -> Result<()> {
-    if rows.is_empty() {
-        ccusage_core::errln!("No Andorra Code usage data found.");
-        return Ok(());
-    }
-
-    let terminal_width = terminal_width();
-    let is_tty = ccusage_core::stdout_is_terminal();
-    let compact = should_use_compact_layout(
-        shared,
-        is_tty,
-        terminal_width,
-        USAGE_COMPACT_WIDTH_THRESHOLD,
-    );
+    compact: bool,
+    terminal_width: usize,
+) -> (SimpleTable, Totals, AndorraOneMetrics) {
     let show_cache_creation = rows.iter().any(|row| row.cache_creation_tokens > 0);
-
-    print_box_title(
-        &format!("Andorra Code Token Usage Report - {}", report_label(kind)),
-        shared,
-    )?;
-
     let primary = first_column(kind);
     let mut headers = if compact {
         vec![
@@ -429,17 +500,60 @@ fn print_table(
         total_row.pop();
     }
     table.push(total_row);
+
+    (table, totals, total_a1)
+}
+
+fn format_a1_summary(total_a1: AndorraOneMetrics) -> Option<String> {
+    if total_a1.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "Andorra One (A-1): {} calls · {} bypassed turns · {} est. tokens saved ({} input / {} output)",
+        format_number(total_a1.calls),
+        format_number(total_a1.bypassed_turns),
+        format_number(total_a1.saved_tokens),
+        format_number(total_a1.saved_input_tokens),
+        format_number(total_a1.saved_output_tokens),
+    ))
+}
+
+fn print_table(
+    rows: &[UsageSummary],
+    a1_by_period: &BTreeMap<String, AndorraOneMetrics>,
+    a1_totals: AndorraOneMetrics,
+    kind: AgentReportKind,
+    shared: &SharedArgs,
+) -> Result<()> {
+    if rows.is_empty() && a1_totals.is_empty() {
+        ccusage_core::errln!("No Andorra Code usage data found.");
+        return Ok(());
+    }
+
+    let width = terminal_width();
+    let is_tty = ccusage_core::stdout_is_terminal();
+    let compact = should_use_compact_layout(shared, is_tty, width, USAGE_COMPACT_WIDTH_THRESHOLD);
+
+    print_box_title(
+        &format!("Andorra Code Token Usage Report - {}", report_label(kind)),
+        shared,
+    )?;
+
+    let (table, totals, total_a1) =
+        build_table(rows, a1_by_period, a1_totals, kind, shared, compact, width);
     table.print()?;
 
-    if !total_a1.is_empty() {
-        ccusage_core::outln!(
-            "Andorra One (A-1): {} calls · {} bypassed turns · {} est. tokens saved ({} input / {} output)",
-            format_number(total_a1.calls),
-            format_number(total_a1.bypassed_turns),
-            format_number(total_a1.saved_tokens),
-            format_number(total_a1.saved_input_tokens),
-            format_number(total_a1.saved_output_tokens),
-        )?;
+    if let Some(summary) = format_a1_summary(total_a1) {
+        ccusage_core::outln!("{summary}")?;
+    }
+
+    print_estimated_pricing_notes_for_models(totals.estimated_models.iter().map(String::as_str));
+    print_missing_pricing_warnings_for_models(
+        totals.unpriced_models.iter().map(String::as_str),
+        shared.offline,
+    );
+    if compact {
+        ccusage_core::errln!("\n{}", table.compact_hint());
     }
 
     Ok(())
@@ -449,6 +563,7 @@ fn print_table(
 mod tests {
     use super::*;
     use crate::paths::ANDORRACODE_HOME_ENV;
+    use ccusage_adapter_common::source::{LoadKind, LoadRequest, ProgressOwner, UsageSource};
     use ccusage_core::{PricingMap, cli::ReportTimezone};
     use ccusage_test_support::{Environment, fs_fixture};
 
@@ -472,9 +587,28 @@ mod tests {
     const SAMPLE_RUN: &str = concat!(
         r#"{"type":"decision.completed","time":"2026-12-27T20:59:46.867Z","data":{"runId":"run-1","nodeId":"engineer","requestId":"req-a1-1","provider":"andorra"}}"#,
         "\n",
-        r#"{"type":"decision.completed","time":"2026-12-27T23:00:00.000Z","data":{"runId":"run-helper","nodeId":"helper","requestId":"req-a1-2","provider":"andorra"}}"#,
+        r#"{"type":"decision.completed","time":"2026-12-28T03:00:00.000Z","data":{"runId":"run-helper","nodeId":"helper","requestId":"req-a1-2","provider":"andorra"}}"#,
         "\n",
     );
+
+    fn command_args(kind: AgentReportKind) -> AgentCommandArgs {
+        AgentCommandArgs {
+            kind,
+            shared: SharedArgs {
+                timezone: Some(ReportTimezone::UTC),
+                color: ccusage_core::cli::ColorChoice::Never,
+                offline: true,
+                ..SharedArgs::default()
+            },
+            session_id: None,
+            sections: None,
+            by_agent: false,
+            options: Default::default(),
+            include_claude_agent: false,
+            start_of_week: WeekDay::Monday,
+            sources: BTreeMap::new(),
+        }
+    }
 
     #[test]
     fn loads_tokens_and_andorra_one_metrics_with_dedup_and_carry() {
@@ -503,11 +637,9 @@ mod tests {
             let loaded = loader::load_all(&cx).unwrap();
             assert_eq!(loaded.entries.len(), 2);
 
-            // First response: 12943 total input - 3456 cacheRead = 9487 uncached input
             assert_eq!(loaded.entries[0].usage.input_tokens, 9487);
             assert_eq!(loaded.entries[0].usage.cache_read_input_tokens, 3456);
             assert_eq!(loaded.entries[0].usage.output_tokens, 374);
-            // Second response: 15000 total input - 10000 cacheRead = 5000 uncached input
             assert_eq!(loaded.entries[1].usage.input_tokens, 5000);
             assert_eq!(loaded.entries[1].usage.cache_read_input_tokens, 10000);
             assert_eq!(loaded.entries[1].usage.output_tokens, 200);
@@ -518,15 +650,144 @@ mod tests {
                 AgentReportKind::Daily,
                 WeekDay::Monday,
             );
-            let day = by_day["2026-12-27"];
-            // 2 unique A-1 calls: req-a1-1 (deduped across trajectories & runs) + req-a1-2 (from runs); laya excluded
-            assert_eq!(day.calls, 2);
-            assert_eq!(day.bypassed_turns, 1);
-            // saved_input: 3568 (prompt_reduced) + 14192 (turn_bypassed) + 239 (downstream carry on 2nd model.response) = 17999
-            assert_eq!(day.saved_input_tokens, 17_999);
-            assert_eq!(day.saved_output_tokens, 239);
-            assert_eq!(day.saved_tokens, 18_238);
-            assert_eq!(totals, day);
+            assert_eq!(by_day["2026-12-27"].calls, 1);
+            assert_eq!(by_day["2026-12-27"].bypassed_turns, 1);
+            assert_eq!(by_day["2026-12-27"].saved_input_tokens, 17_999);
+            assert_eq!(by_day["2026-12-27"].saved_output_tokens, 239);
+            assert_eq!(by_day["2026-12-27"].saved_tokens, 18_238);
+
+            // Standalone helper call on 2026-12-28 with no model.response
+            assert_eq!(by_day["2026-12-28"].calls, 1);
+            assert_eq!(totals.calls, 2);
+        });
+    }
+
+    #[test]
+    fn focused_reports_preserve_a1_only_rows_across_daily_weekly_monthly_and_session() {
+        ccusage_test_support::install_pricing_snapshots();
+        let fixture = fs_fixture!({
+            "trajectories/sess-1.jsonl": SAMPLE_TRAJECTORY,
+            "runs/run-1.jsonl": SAMPLE_RUN,
+        });
+        Environment::with_var(ANDORRACODE_HOME_ENV, fixture.root()).run(|| {
+            let pricing = PricingMap::load_embedded();
+
+            for (kind, name) in [
+                (AgentReportKind::Daily, "focused_andorra_daily_json"),
+                (AgentReportKind::Weekly, "focused_andorra_weekly_json"),
+                (AgentReportKind::Monthly, "focused_andorra_monthly_json"),
+                (AgentReportKind::Session, "focused_andorra_session_json"),
+            ] {
+                let args = command_args(kind);
+                let (rows, a1_by_period, a1_totals) =
+                    load_focused_data(&args, ReportPricing::Supplied(&pricing)).unwrap();
+                let json =
+                    build_focused_json(&rows, &a1_by_period, a1_totals, kind, &args.shared)
+                        .unwrap();
+                insta::assert_json_snapshot!(name, json);
+            }
+
+            let daily_args = command_args(AgentReportKind::Daily);
+            let (rows, a1_by_period, a1_totals) =
+                load_focused_data(&daily_args, ReportPricing::Supplied(&pricing)).unwrap();
+            let (_table, totals, total_a1) = build_table(
+                &rows,
+                &a1_by_period,
+                a1_totals,
+                AgentReportKind::Daily,
+                &daily_args.shared,
+                false,
+                140,
+            );
+            assert_eq!(rows.len(), 2);
+            assert_eq!(totals.input_tokens, 14_487);
+            assert_eq!(totals.cache_read_tokens, 13_456);
+            assert_eq!(totals.output_tokens, 574);
+            assert_eq!(total_a1.calls, 2);
+            assert_eq!(
+                format_a1_summary(total_a1).as_deref(),
+                Some("Andorra One (A-1): 2 calls · 1 bypassed turns · 18,238 est. tokens saved (17,999 input / 239 output)")
+            );
+        });
+    }
+
+    #[test]
+    fn unified_usage_source_exposes_andorra_rows() {
+        ccusage_test_support::install_pricing_snapshots();
+        let fixture = fs_fixture!({
+            "trajectories/sess-1.jsonl": SAMPLE_TRAJECTORY,
+        });
+        Environment::with_var(ANDORRACODE_HOME_ENV, fixture.root()).run(|| {
+            let shared = SharedArgs {
+                timezone: Some(ReportTimezone::UTC),
+                offline: true,
+                ..SharedArgs::default()
+            };
+            let pricing = PricingMap::load_embedded();
+            let loaded = SOURCE
+                .load_rows(&LoadRequest {
+                    kind: LoadKind::Day,
+                    shared: &shared,
+                    options: SourceOptions::default(),
+                    pricing: Some(&pricing),
+                    progress: ProgressOwner::Caller,
+                })
+                .unwrap();
+            assert!(loaded.detected);
+            assert_eq!(loaded.rows.len(), 1);
+            assert_eq!(loaded.rows[0].agent, "andorra");
+            assert_eq!(loaded.rows[0].usage.input_tokens, 14_487);
+            assert_eq!(loaded.rows[0].usage.cache_read_tokens, 13_456);
+            assert_eq!(loaded.rows[0].usage.output_tokens, 574);
+        });
+    }
+
+    #[test]
+    fn foreign_provider_keeps_static_catalogue_rates_for_deepseek_v4_flash() {
+        ccusage_test_support::install_pricing_snapshots();
+        // Off-peak UTC hour (2026-08-01T15:00:00Z, Saturday): direct deepseek gets 50% off-peak discount,
+        // whereas foreign provider (openrouter) must stay on static catalogue rate.
+        let direct = r#"{"type":"model.response","time":"2026-08-01T15:00:00.000Z","sessionId":"s1","providerId":"deepseek","model":"deepseek-v4-flash","usage":{"inputTokens":1000000,"outputTokens":0,"cacheRead":0}}"#;
+        let foreign = r#"{"type":"model.response","time":"2026-08-01T15:00:00.000Z","sessionId":"s2","providerId":"openrouter","model":"deepseek-v4-flash","usage":{"inputTokens":1000000,"outputTokens":0,"cacheRead":0}}"#;
+        let fixture = fs_fixture!({
+            "trajectories/direct.jsonl": format!("{direct}\n"),
+            "trajectories/foreign.jsonl": format!("{foreign}\n"),
+        });
+        Environment::with_var(ANDORRACODE_HOME_ENV, fixture.root()).run(|| {
+            let shared = SharedArgs {
+                timezone: Some(ReportTimezone::UTC),
+                offline: true,
+                ..SharedArgs::default()
+            };
+            let window = ReportWindow::from_shared(&shared);
+            let pricing = PricingMap::load_embedded();
+            let diagnostics = Diagnostics::new("andorra");
+            let cx = LoadContext {
+                shared: &shared,
+                kind: AgentReportKind::Daily,
+                window: &window,
+                pricing: ReportPricing::Supplied(&pricing),
+                options: SourceOptions::default(),
+                diagnostics: &diagnostics,
+            };
+            let loaded = loader::load_all(&cx).unwrap();
+            assert_eq!(loaded.entries.len(), 2);
+            let direct_entry = loaded
+                .entries
+                .iter()
+                .find(|e| e.session_id.as_ref() == "s1")
+                .unwrap();
+            let foreign_entry = loaded
+                .entries
+                .iter()
+                .find(|e| e.session_id.as_ref() == "s2")
+                .unwrap();
+            assert!(
+                foreign_entry.cost > direct_entry.cost,
+                "foreign provider ({}) should stay at static catalogue rate above direct off-peak ({})",
+                foreign_entry.cost,
+                direct_entry.cost
+            );
         });
     }
 }

@@ -1,0 +1,65 @@
+---
+source: crates/ccusage/tests/andorra_cli.rs
+expression: parsed
+---
+{
+  "monthly": [
+    {
+      "andorraOne": {
+        "bypassedTurns": 1,
+        "calls": 2,
+        "savedInputTokens": 17999,
+        "savedOutputTokens": 239,
+        "savedTokens": 18238
+      },
+      "cacheCreationTokens": 0,
+      "cacheReadTokens": 4456,
+      "inputTokens": 13487,
+      "modelBreakdowns": [
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 3456,
+          "cost": 0.0351078,
+          "inputTokens": 9487,
+          "modelName": "claude-sonnet-4-5",
+          "outputTokens": 374
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 1000,
+          "cost": 0.0,
+          "inputTokens": 4000,
+          "missingPricing": true,
+          "modelName": "unpriced-local-model",
+          "outputTokens": 200
+        }
+      ],
+      "modelsUsed": [
+        "claude-sonnet-4-5",
+        "unpriced-local-model"
+      ],
+      "month": "2026-12",
+      "outputTokens": 574,
+      "totalCost": 0.0351078,
+      "totalTokens": 18517
+    }
+  ],
+  "totals": {
+    "andorraOne": {
+      "bypassedTurns": 1,
+      "calls": 2,
+      "savedInputTokens": 17999,
+      "savedOutputTokens": 239,
+      "savedTokens": 18238
+    },
+    "cacheCreationTokens": 0,
+    "cacheReadTokens": 4456,
+    "inputTokens": 13487,
+    "outputTokens": 574,
+    "totalCost": 0.0351078,
+    "totalTokens": 18517,
+    "unpricedModels": [
+      "unpriced-local-model"
+    ]
+  }
+}

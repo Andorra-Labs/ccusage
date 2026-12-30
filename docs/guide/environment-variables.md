@@ -31,6 +31,7 @@ ccusage detects supported data source files from conventional locations by defau
 | `GROK_HOME`                       | Grok Build CLI         | `~/.grok`                                                |
 | `ZCODE_HOME`                      | ZCode                  | `~/.zcode`                                               |
 | `DSH_HOME`                        | DeepSeek Harness       | `~/.dsh`                                                 |
+| `ANDORRACODE_HOME`                | Andorra Code           | `~/.andorracode`                                         |
 
 Example:
 
@@ -55,6 +56,7 @@ export ANTIGRAVITY_DATA_DIR="/path/to/antigravity,/archive/antigravity"
 export GROK_HOME="/path/to/grok-home"
 export ZCODE_HOME="/path/to/zcode-home,/archive/zcode-home"
 export DSH_HOME="/path/to/dsh-home,/archive/dsh-home"
+export ANDORRACODE_HOME="/path/to/andorracode-home,/archive/andorracode-home"
 ccusage daily
 ```
 

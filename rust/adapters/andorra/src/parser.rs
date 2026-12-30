@@ -5,7 +5,7 @@ use std::{
     sync::Arc,
 };
 
-use ccusage_adapter_common::billing::{ModelPriceCache, host_provider};
+use ccusage_adapter_common::billing::{ModelPriceCache, billing_route, host_provider};
 use ccusage_core::{
     cli::IsoDate,
     cost::PriceTable,
@@ -162,6 +162,7 @@ fn price_model_response(
         .map(str::trim)
         .filter(|value| !value.is_empty() && !value.eq_ignore_ascii_case("unknown"))
         .map(|value| host_provider(value).unwrap_or(value));
+    let route = billing_route(normalized_provider);
     let candidate = normalized_provider.and_then(|provider| {
         if model.contains('/') || provider.eq_ignore_ascii_case("andorra") {
             None
@@ -170,16 +171,14 @@ fn price_model_response(
         }
     });
     let mut resolve = |map: &ccusage_core::PricingMap| {
+        let mut candidates: Vec<(&str, MatchKind)> = Vec::with_capacity(2);
         if let Some(ref qualified) = candidate {
-            map.resolve_handle(
-                Some(model),
-                &[
-                    (qualified.as_str(), MatchKind::Exact),
-                    (model, MatchKind::Exact),
-                ],
-            )
-        } else {
-            map.resolve_handle(Some(model), &[(model, MatchKind::Exact)])
+            candidates.push((qualified.as_str(), MatchKind::Exact));
+        }
+        candidates.push((model, MatchKind::Fuzzy));
+        match route {
+            Some(route) => map.resolve_handle_on_route(Some(model), &candidates, route),
+            None => map.resolve_handle(Some(model), &candidates),
         }
         .map(|(_, handle)| handle)
     };

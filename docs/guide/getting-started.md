@@ -104,6 +104,7 @@ Now that you have your first unified view, explore these features:
 6. **[Claude Code](/guide/claude/)** - Claude Code-specific setup and features
 7. **[Cline](/guide/cline/)** - Cline extension and CLI data locations
 8. **[DeepSeek Harness](/guide/dsh/)** - DeepSeek Harness session log locations
+9. **[Andorra Code](/guide/andorra/)** - Andorra Code trajectories, runs, and Andorra One (A-1) savings
 
 ## Common Use Cases
 
@@ -186,6 +187,7 @@ If ccusage shows no data, check:
    - Grok Build CLI: `${GROK_HOME:-~/.grok}`
    - ZCode: `${ZCODE_HOME:-~/.zcode}/cli/db/db.sqlite`
    - DeepSeek Harness: `${DSH_HOME:-~/.dsh}/sessions/`
+   - Andorra Code: `${ANDORRACODE_HOME:-~/.andorracode}/trajectories/` and `runs/`
 
 ### Custom Data Directory
 
@@ -212,6 +214,7 @@ export COPILOT_OTEL_FILE_EXPORTER_PATH="/path/to/copilot-otel.jsonl"
 export GROK_HOME="/path/to/grok-home"
 export ZCODE_HOME="/path/to/zcode-home"
 export DSH_HOME="/path/to/dsh-home"
+export ANDORRACODE_HOME="/path/to/andorracode-home"
 ```
 
 Directory variables can contain comma-separated directories, except `COPILOT_HOME` and `GROK_HOME`, which take a single root. `COPILOT_OTEL_FILE_EXPORTER_PATH` points to one JSONL file, and `ZCODE_HOME` and `DSH_HOME` support multiple roots and deduplicate them:
@@ -233,6 +236,7 @@ export QWEN_DATA_DIR="/path/to/qwen,/archive/qwen"
 export ANTIGRAVITY_DATA_DIR="/path/to/antigravity,/archive/antigravity"
 export ZCODE_HOME="/path/to/zcode,/archive/zcode"
 export DSH_HOME="/path/to/dsh,/archive/dsh"
+export ANDORRACODE_HOME="/path/to/andorracode,/archive/andorracode"
 ```
 
 ## Getting Help
